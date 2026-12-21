@@ -31,6 +31,16 @@ test('files are grouped with the result first and the record last, and the most 
   assert.deepEqual(groups[0].files.map(x => x.label), ['README.md', 'web/index.html', 'web/js/app.js']);
   assert.deepEqual(groups[2].files.map(x => x.path), ['过程记录.md', '过程记录/调用-001.md']);
   assert.equal(firstFile(work), '程序/web/index.html');
+  const server = { ...work, final: true, downloadable: true, dir: 'out', files: work.files.concat(f('程序/server/index.js')) };
+  assert.equal(firstFile(server), '程序/README.md');
+  assert.equal(fileFor(server, { type: 'commit' }), '程序/README.md');
+  const html = (await viewsModule).files({ outputs: server }, { status: 'done' });
+  assert.match(html, /启动说明/);
+  assert.match(html, /node server\/index\.js/);
+  assert.match(html, /静态预览无法读写数据库/);
+  assert.doesNotMatch(html, /双击/);
+  const withCmd = { ...server, files: server.files.concat(f('程序/server/start.cmd')) };
+  assert.match((await viewsModule).files({ outputs: withCmd }, { status: 'done' }), /双击 <code>程序\/server\/start\.cmd/);
   assert.equal(firstFile({ page: null, files: work.files.filter(x => !x.path.endsWith('.html')) }), '程序/README.md');
   const order = { page: null, files: ['周报.md', '过程记录.md'].map(f) };
   assert.equal(fileGroups(order.files)[0].name, ''); assert.equal(firstFile(order), '周报.md');

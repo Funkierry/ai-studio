@@ -58,6 +58,8 @@
 
 /* ---------- two views ---------- */
 #workspace .ws-panes{view-transition-name:ws-main}
+#workspace .ws-panes:has(.ws-expanded){view-transition-name:none;position:relative;z-index:30}
+html:has(#ws-viewer.ws-expanded){overflow:hidden}
 #workspace [data-pane]{display:none}
 #workspace[data-view=work] [data-pane=work],#workspace[data-view=office] [data-pane=office]{display:grid}
 #workspace .ws-panel{
@@ -589,7 +591,53 @@
   ::view-transition-group(*),::view-transition-old(*),::view-transition-new(*){animation:none!important}
 }
 
+/* The brief, inputs and quality checks stay readable on narrow screens. */
+#workspace .ws-compose{max-width:960px;padding:22px 26px}
+#workspace .ws-compose h2{font-family:var(--font-body);font-size:21px;margin:0}
+#workspace .ws-compose-head{align-items:center}
+#workspace .ws-choices.kinds{margin:10px 0 14px;min-width:0}
+#workspace .kinds .ws-choice{align-items:center}
+#workspace .kinds .ws-choice input{margin:0}
+#workspace .ws-compose textarea[name=goal]{min-height:138px}
+#workspace .ws-input-tools{display:flex;align-items:center;gap:7px;flex-wrap:wrap;margin:8px 0 12px}
+#workspace .ws-input-tools .btn{font-size:13px;padding:6px 10px}
+#workspace .ws-input-tools [aria-expanded=true]{background:var(--accent-soft);color:var(--accent);border-color:var(--accent)}
+#workspace .ws-input-tools .muted{font-size:12px;margin-left:auto}
+#workspace .ws-compose.drag-over{outline:2px dashed var(--accent);outline-offset:-5px}
+#workspace [data-warnings]{white-space:pre-line;color:var(--accent)}
+#workspace [data-box]{font-size:13px;margin:12px 0}
+#workspace [data-box] textarea{font-size:14px}
+#workspace .ws-plan-title{flex-wrap:wrap}
+#workspace [data-assign],#workspace [data-cost]{font-size:12px;margin:8px 0 0}
+#workspace [data-cost]{color:var(--accent)}
+#workspace .ws-plan-title [data-ready]{color:var(--text);line-height:1.6;overflow-wrap:anywhere}
+#workspace .ws-plan-title [data-ready]::before{content:'';display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--ok);margin-right:8px}
+#workspace .ws-plan-title:has([data-swap][hidden]) [data-ready]::before{background:var(--accent)}
+#workspace [data-offline] details{font-size:12px;margin:8px 0 0}
+#workspace [data-offline] details summary{font-size:12px;color:var(--muted)}
+#workspace [data-offline] p{margin:5px 0}
+#workspace .ws-plan .ws-step.pick{min-width:160px}
+#workspace .ws-plan .ws-stage{min-width:165px}
+#workspace .ws-viewer-head .btn[data-download]{color:var(--accent)}
+#workspace .ws-criteria{margin:10px 0 0;font-size:13px;overflow-wrap:anywhere}
+#workspace .ws-questions{padding:12px;background:var(--accent-soft);border-radius:var(--r-md);font-size:13px}
+#workspace .ws-questions strong{color:var(--accent)}
+#workspace .ws-questions ul,#workspace .ws-criteria ol{padding-left:20px;margin:6px 0}
+#workspace .ws-questions li,#workspace .ws-criteria li{margin:4px 0}
+#workspace .ws-cols{grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr)}
+#workspace .ws-outbar .ws-actions{flex-wrap:wrap}
+#workspace .ws-start .ws-saveto{overflow-wrap:anywhere;min-width:0}
 /* ---------- responsive ---------- */
+@media(min-width:901px) and (max-height:790px){
+  #workspace .ws-compose{padding:14px 22px}
+  #workspace .ws-choices.kinds{margin:6px 0 8px}
+  #workspace .ws-choices legend{margin-bottom:5px}
+  #workspace .ws-templates,#workspace .ws-goal-wrap{margin-top:7px}
+  #workspace .ws-compose textarea[name=goal]{height:114px;min-height:104px;padding-top:9px}
+  #workspace .ws-input-tools{margin:6px 0}
+  #workspace .ws-plan{margin:8px 0;padding:8px 12px}
+  #workspace .ws-start{margin-top:9px;padding-top:9px}
+}
 @media(max-width:1220px){
   #workspace .ws-cols{grid-template-columns:minmax(0,1fr)}
   #workspace #ws-trail{max-height:60vh}
@@ -604,6 +652,11 @@
   #workspace .ws-call-cols pre,#workspace .ws-call-reply{max-height:44vh}
 }
 @media(max-width:640px){
+  #workspace .ws-input-tools .muted{margin-left:0}
+  #workspace .ws-compose .ws-choice{padding:8px 10px}
+  #workspace .ws-choices.kinds{gap:6px}
+  #workspace .ws-plan .ws-stage{min-width:0}
+  #workspace .ws-top-right{gap:5px}
   #workspace .ws-choices.kinds,#workspace .ws-row{grid-template-columns:minmax(0,1fr)}
   #workspace .ws-views{order:3;width:100%;margin-right:0}
   #workspace .ws-views button{flex:1;justify-content:center}

@@ -146,10 +146,15 @@ export function fileGroups(files) {
   const rank = name => name === '' ? 0 : name === '程序' ? 1 : name === '文档' ? 2 : name === RECORD ? 9 : 5;
   return [...groups].map(([name, list]) => ({ name, files: list })).sort((a, b) => rank(a.name) - rank(b.name));
 }
-// what to show first: a single document, else the page that was built, else how to run it, else the latest document
+// A static preview cannot serve the API. Show the setup instructions for server apps.
+export function serverGuide(outputs) {
+  const files = outputs?.files || [];
+  return files.some(f => f.path === '程序/server/index.js')
+    && files.some(f => f.path === '程序/README.md') ? '程序/README.md' : null;
+}
 export function firstFile(outputs) {
   const names = (outputs?.files || []).map(f => f.path);
-  return names.find(p => !p.includes('/') && p !== `${RECORD}.md`) || outputs?.page || names.find(p => p === '程序/README.md')
+  return names.find(p => !p.includes('/') && p !== `${RECORD}.md`) || serverGuide(outputs) || outputs?.page || names.find(p => p === '程序/README.md')
     || names.filter(p => p.startsWith('文档/')).at(-1) || names[0] || null;
 }
 // the exported file behind something an employee handed in
@@ -159,7 +164,7 @@ export function fileFor(outputs, artifact) {
     const base = String(artifact.path || '').split('/').at(-1);
     return names.find(p => p.split('/').at(-1) === base) || names.find(p => !p.includes('/') && p !== `${RECORD}.md`) || null;
   }
-  if (artifact.type === 'commit') return outputs?.page || names.find(p => p === '程序/README.md') || names.find(p => p.startsWith('程序/')) || null;
+  if (artifact.type === 'commit') return serverGuide(outputs) || outputs?.page || names.find(p => p === '程序/README.md') || names.find(p => p.startsWith('程序/')) || null;
   return null;
 }
 // a single delivery shown with the same flow as a project: one share, then the boss

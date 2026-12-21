@@ -6,11 +6,22 @@ import { createRefresher } from './live-refresh.js';
 import { esc, enc, api, pending, enter, setText, calm } from './ui/format.js';
 import { entries, needsYou, flowOf, firstFile, fileKind } from './ui/model.js';
 import * as V from './ui/views.js';
+import { staffOptions } from './ui/material.js';
 import { markdown } from './ui/markdown.js';
 import { createDialogs } from './ui/dialogs.js';
 import { createComposer } from './ui/compose.js';
 import { projectColour } from './office/stage.js';
 import { POSTS, postKey } from './office/roster.js';
+
+async function download(work, format, path) {
+  const search = new URLSearchParams({ format, ...(format !== 'zip' ? { path } : {}) });
+  const res = await fetch(`/api/workspace/works/${enc(work)}/download?${search}`, { cache: 'no-store' });
+  if (!res.ok) throw new Error((await res.json()).error || '下载失败');
+  const url = URL.createObjectURL(await res.blob()), a = document.createElement('a');
+  const name = res.headers.get('Content-Disposition')?.match(/filename\*=UTF-8''([^;]+)/i)?.[1];
+  a.href = url; a.download = name ? decodeURIComponent(name) : `成品.${format}`;
+  a.click(); setTimeout(() => URL.revokeObjectURL(url), 30000);
+}
 
 const VIEWS = ['work', 'office'], NEW = 'new';
 
@@ -143,6 +154,8 @@ export async function mountWorkspace({ office, models }) {
   function select(id, { step } = {}) {
     const same = selected === id;
     selected = id;
+    if (!same) { filter = 'all'; recordOpen = false; }
+    if (!same && window.innerWidth <= 850) requestAnimationFrame(() => $('.ws-main').scrollIntoView({ block: 'start' }));
     if (!same && viewerExpanded) setViewerExpanded(false);
     if (step !== undefined && id !== NEW) steps.set(id, step);
     if (view !== 'work') setView('work');
@@ -167,7 +180,8 @@ export async function mountWorkspace({ office, models }) {
   function showFile(id, out) {
     const viewer = $('#ws-viewer'), path = fileOf.get(id);
     if (!out?.dir || !path) { if (viewerExpanded) setViewerExpanded(false); viewer.hidden = true; shown = ''; viewerContent = null; return; }
-    const source = asSource.has(`${id}|${path}`), key = `${id}|${path}|${out.at}|${source}`;
+    const source = asSource.has(`${id}|${path}`), stamp = out.files.find(f => f.path === path)?.mtimeMs;
+    const key = `${id}|${path}|${stamp}|${out.downloadable}|${source}`;
     if (key === shown) return;
     shown = key; viewerContent = null; viewer.hidden = false;
     const kind = fileKind(path), size = out.files.find(f => f.path === path)?.size;
@@ -175,7 +189,7 @@ export async function mountWorkspace({ office, models }) {
     const headHTML = extra => `<div class="ws-viewer-head"><b>${esc(path)}</b>${extra}${expandBtn}</div>`;
     if (kind === 'page' && data.previewBase && !source) {
       const url = `${data.previewBase}/out/${enc(id)}/${path.split('/').map(enc).join('/')}`;
-      viewer.innerHTML = `${headHTML(`<span class="muted">页面预览</span><button class="btn" type="button" data-source>看源码</button><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">新页打开 ↗</a>`)}<iframe src="${esc(url)}" title="页面预览" sandbox="allow-scripts allow-forms"></iframe>`;
+      viewer.innerHTML = `${headHTML(`<span class="muted">静态预览 · 后端需另行启动</span><button class="btn" type="button" data-source>看源码</button><a class="btn" href="${esc(url)}" target="_blank" rel="noopener">新页打开 ↗</a>`)}<iframe src="${esc(url)}" title="页面预览" sandbox="allow-scripts allow-forms"></iframe>`;
       return;
     }
     viewer.innerHTML = `${headHTML(`${kind === 'page' ? '<button class="btn" type="button" data-source>看页面</button>' : ''}<button class="btn" type="button" data-copy-file hidden>复制内容</button>`)}<p class="muted ws-viewer-wait">正在读取…</p>`;
@@ -190,14 +204,25 @@ export async function mountWorkspace({ office, models }) {
         : f.binary ? '<p class="muted">这不是文本文件，请在文件夹里打开。</p>'
         : kind === 'doc' ? `<div class="md">${markdown(f.content)}</div>` : `<pre>${esc(f.content)}</pre>`;
       viewer.querySelector('.ws-viewer-wait').outerHTML = `<div class="ws-viewer-body">${body}</div>`;
+      if (viewerContent && !/^过程记录(\.md|\/)/.test(path)) {
+        const office = kind === 'doc' && out.downloadable && out.delivery?.includes(path) && !path.startsWith('程序/');
+        viewer.querySelector('.ws-viewer-head').insertAdjacentHTML('beforeend',
+          (office ? '<button type="button" class="btn" data-download="docx">下载 Word</button>' : '') +
+          (office && viewer.querySelector('.md-table') ? '<button type="button" class="btn" data-download="xlsx">下载 Excel 表格</button>' : '') +
+          '<button type="button" class="btn" data-continue>用作新任务资料</button>');
+      }
     }).catch(e => { if (shown === key) viewer.querySelector('.ws-viewer-wait').textContent = `读取失败：${e.message}`; });
   }
+
+  // Unstarted legacy work stays accessible in the rail without hiding the new brief.
+  const initialSelection = (all, waiting) => (all.find(e => waiting.has(e.id))
+    || all.find(e => ['running','queued','review','failed','interrupted','blocked'].includes(e.status)))?.id || NEW;
 
   // ---------- drawing ----------
   function render() {
     const all = entries(data), waiting = needsYou(data);
-    if (selected !== NEW && !all.some(e => e.id === selected)) selected = (all.find(e => waiting.has(e.id)) || all.find(e => e.status !== 'done'))?.id || NEW;
-    setText($('#ws-status'), `已花 ¥${data.spent.toFixed(2)}`);
+    if (selected !== NEW && !all.some(e => e.id === selected)) selected = initialSelection(all, waiting);
+    setText($('#ws-status'), models.fake ? '测试模式 · 无真实模型' : `已记录 ¥${data.spent.toFixed(2)} · 不含本机额度`);
     setText($('#ws-version'), `v${data.version}`);
     const needBadge = $('#ws-need-badge');
     needBadge.hidden = !waiting.size;
@@ -213,7 +238,8 @@ export async function mountWorkspace({ office, models }) {
     if (document.title !== title) document.title = title;
     office.setInbox(waiting.size);
 
-    const base = { data, selected, person, colourOf, colour: office.colourOf };
+    const base = { data, selected, person, colourOf, colour: office.colourOf,
+      available: staffOptions(data.employees, models).filter(e => e.ready) };
     const q = railQuery.trim().toLowerCase();
     const visible = q ? all.filter(e => `${e.title} ${e.p?.goal || e.o?.brief || ''}`.toLowerCase().includes(q)) : all;
     const railHTML = q && !visible.length && all.length
@@ -234,10 +260,10 @@ export async function mountWorkspace({ office, models }) {
     const mine = detail?.id === entry.id ? detail : null, out = mine?.outputs, flowing = flowOf(entry, jobs);
     const step = steps.get(entry.id) ?? null, role = step != null ? flowing.p.roles.find(r => r.idx === step) : null;
     if (out && (!fileOf.has(entry.id) || !out.files.some(f => f.path === fileOf.get(entry.id)))) fileOf.set(entry.id, firstFile(out));
-    const v = { ...base, step: role ? step : null, stars: stars.get(entry.id), filter, expanded, outputs: out, file: fileOf.get(entry.id), recordOpen };
+    const v = { ...base, criteria: mine?.criteria, step: role ? step : null, stars: stars.get(entry.id), filter, expanded, outputs: out, file: fileOf.get(entry.id), recordOpen };
 
     // 1 · the request, and what waits for the boss
-    const headSig = JSON.stringify([entry, need, jobs.map(j => [j.id, j.status])]);
+    const headSig = JSON.stringify([entry, need, v.criteria, entry.o && v.available.map(e=>[e.id,e.name,e.connectionLabel]), jobs.map(j => [j.id, j.status])]);
     if (headSig !== lastHead) { lastHead = headSig; patch($('#ws-head'), V.head(v, entry, need, need?.kind === 'confirm' ? jobs.find(j => j.status === 'review' && j.role_idx === need.step) : null)); }
 
     // 2 · who does what, then one share opened
@@ -268,8 +294,11 @@ export async function mountWorkspace({ office, models }) {
     const say = $('#ws-say');
     say.hidden = !entry.p;
     if (entry.p && sayFor !== entry.id) {
-      sayFor = entry.id; say.elements.body.value = sayDrafts.get(entry.id) || ''; say.querySelector('.form-error').textContent = '';
+      sayFor = entry.id;
+      const draft = sayDrafts.get(entry.id);
+      say.elements.body.value = draft?.body || ''; say.querySelector('.form-error').textContent = '';
       say.elements.targetRole.innerHTML = entry.p.roles.map(r => `<option value="${r.idx}">${esc(person(r.who))} · ${esc(r.name)}</option>`).join('');
+      if (draft) say.elements.targetRole.value = draft.target;
     }
 
     // 3 · the decision, then the files
@@ -293,7 +322,7 @@ export async function mountWorkspace({ office, models }) {
   // staff beside the office; rows stay in place between updates, so portraits keep animating and a press on one is never lost
   function renderTeam() {
     const talking = data.projects.flatMap(p => (p.discussion || []).filter(t => t.status === 'running'));
-    const signature = JSON.stringify([data.employees, data.jobs.filter(j => j.status === 'running').map(j => j.employee), talking]);
+    const signature = JSON.stringify([models, data.employees, data.jobs.filter(j => j.status === 'running').map(j => j.employee), talking]);
     if (signature === lastTeam) return;
     lastTeam = signature;
     const team = $('#ws-team'); team.querySelector('.ws-empty')?.remove();
@@ -308,9 +337,9 @@ export async function mountWorkspace({ office, models }) {
       }
       row.style.setProperty('--c', office.colourOf(e.id));
       row.querySelector('.link').setAttribute('aria-label', `${e.name}的设置`);
-      const type = e.profile?.type || e.id, mode = e.profile?.connection, provider = models?.providers?.[mode ? models?.connections?.[mode]?.[type] : models?.types?.[type]];
+      const { ready, provider } = staffOptions([e], models)[0];
       const state = talking.some(t => t.employee === e.id) ? '讨论中' : data.jobs.some(j => j.employee === e.id && j.status === 'running') ? '执行中' : '空闲';
-      patch(row.querySelector('.ws-person-main>span'), `<b><i class="ws-dot"></i>${esc(e.name)}</b><small>${esc(POSTS[postKey(e.profile?.post)].label)} · <span class="${state === '空闲' ? '' : 'ws-on'}">${state}</span></small><small>${models?.fake ? '测试替身' : `${provider?.connection === 'local' ? '本机' : 'API'} · ${esc(provider?.model || '未接入模型')}`}</small>`);
+      patch(row.querySelector('.ws-person-main>span'), `<b><i class="ws-dot"></i>${esc(e.name)}</b><small>${esc(POSTS[postKey(e.profile?.post)].label)} · <span class="${state === '空闲' ? '' : 'ws-on'}">${state}</span></small><small>${models?.fake ? '测试替身' : !ready ? `未就绪 · ${esc(provider?.hint || '请检查设置')}` : `${provider?.connection === 'local' ? '本机' : 'API'} · ${esc(provider?.model || '未接入模型')}`}</small>`);
     }
     if (!data.employees.length) team.innerHTML = '<div class="ws-empty"><p>工作室还没有员工。</p><button class="btn primary" data-hire>添加第一位员工</button></div>';
   }
@@ -321,9 +350,19 @@ export async function mountWorkspace({ office, models }) {
       data = await api('/api/workspace'); office.sync(data);
       // decide what is selected before asking for its record
       const all = entries(data), waiting = needsYou(data);
-      if (selected !== NEW && !all.some(e => e.id === selected)) selected = (all.find(e => waiting.has(e.id)) || all.find(e => e.status !== 'done'))?.id || NEW;
+      if (selected !== NEW && !all.some(e => e.id === selected)) selected = initialSelection(all, waiting);
       const id = selected;
-      if (id !== NEW) { const d = await api(`/api/workspace/works/${enc(id)}`); if (selected === id) detail = { id, ...d }; }
+      if (id !== NEW) {
+        try {
+          const d = await api(`/api/workspace/works/${enc(id)}`);
+          if (selected === id) detail = { id, ...d };
+        } catch (error) {
+          if (selected === id) {
+            detail = null;
+            notice(`工作详情暂时无法读取：${error.message}`, true);
+          }
+        }
+      }
       render();
     } catch (e) { notice(`连接失败：${e.message}。页面不会重开任务。`, true); }
   });
@@ -333,7 +372,11 @@ export async function mountWorkspace({ office, models }) {
     try { await fn(); if (reload) await refresh(); } catch (e) { notice(e.message, true); } finally { done(); }
   }
   const dialogs = createDialogs({ root, office, refresh, notice, person, data: () => data, setModels: m => { models = m; } });
-  const composer = createComposer({ office, person, fillAvatars, data: () => data, hire: () => dialogs.employee(), select: id => select(id) });
+  const composer = createComposer({
+    office, person, fillAvatars, data: () => data, models: () => models, hire: () => dialogs.employee(),
+    refreshModels: async () => { models = await api('/api/models/refresh', {}); render(); },
+    select: id => { setSearch(''); return select(id); },
+  });
   $('.ws-main').prepend(composer.el);
   const employeeOfJob = id => data.jobs.find(j => j.id === id)?.employee;
   const redraw = () => { lastHead = lastProcess = lastTrail = lastResult = ''; render(); };
@@ -361,6 +404,19 @@ export async function mountWorkspace({ office, models }) {
     if (d.copyFile !== undefined && viewerContent != null) {
       navigator.clipboard?.writeText(viewerContent).then(() => notice('文件内容已复制'), () => notice('复制失败，请手动选中复制', true)) ?? notice('当前浏览器不支持自动复制', true);
     }
+    if (d.download) action(b, () => download(selected, d.download, fileOf.get(selected)), false);
+    if (d.reuse !== undefined) action(b, async () => {
+      const id = selected, brief = await api(`/api/workspace/works/${enc(id)}/brief`);
+      if (selected === id && composer.reuse(brief)) select(NEW);
+    }, false);
+    if (d.continue !== undefined && viewerContent) {
+      const refs = `【${fileOf.get(selected)}】\n${viewerContent}`;
+      if (refs.length > 80000) notice('内容超过 80,000 字，请复制所需段落到新工作。', true);
+      else if (composer.reuse({ kind: 'doc', refs })) select(NEW);
+    }
+    if (d.retryJob) action(b, () => api(`/api/workspace/jobs/${enc(d.retryJob)}/revise`, {
+      feedback: data.jobs.find(j => j.id === d.retryJob)?.input?.feedback || '按原始要求重新执行并交付完整结果。',
+    }));
     if (d.hire !== undefined && !b.closest('#ws-compose')) dialogs.employee();
     if (d.new !== undefined) select(NEW);
     if (d.person) openEmployee(d.person);
@@ -377,7 +433,7 @@ export async function mountWorkspace({ office, models }) {
     if (d.expand) { expanded.has(d.expand) ? expanded.delete(d.expand) : expanded.add(d.expand); redraw(); }
     if (d.call) dialogs.call(d.call);
     if (d.file && selected !== NEW) {
-      fileOf.set(selected, d.file); if (d.file.startsWith('过程记录')) recordOpen = true;
+      shown = ''; fileOf.set(selected, d.file); if (d.file.startsWith('过程记录')) recordOpen = true;
       redraw(); $('#ws-viewer').scrollIntoView({ block: 'nearest', behavior: calm.matches ? 'auto' : 'smooth' });
     }
     if (d.source !== undefined && selected !== NEW) { const key = `${selected}|${fileOf.get(selected)}`; asSource.has(key) ? asSource.delete(key) : asSource.add(key); render(); }
@@ -396,7 +452,11 @@ export async function mountWorkspace({ office, models }) {
   root.addEventListener('input', ev => {
     const f = ev.target.closest('form[data-revise],form[data-reject]');
     if (f && ev.target.name === 'feedback') drafts.set(f.dataset.revise || `reject:${f.dataset.reject}`, ev.target.value);
-    if (ev.target.form?.id === 'ws-say' && sayFor) { sayDrafts.set(sayFor, ev.target.value); sendIds.delete(sayFor); }
+    if (ev.target.form?.id === 'ws-say' && sayFor) {
+      const { body, targetRole } = ev.target.form.elements;
+      sayDrafts.set(sayFor, { body: body.value, target: targetRole.value });
+      sendIds.delete(sayFor);
+    }
   });
   root.addEventListener('toggle', ev => {
     if (ev.target.id === 'ws-done') doneOpen = ev.target.open;
@@ -427,7 +487,10 @@ export async function mountWorkspace({ office, models }) {
     const clientId = sendIds.get(id) || crypto.randomUUID(); sendIds.set(id, clientId);
     try {
       await api(`/api/workspace/projects/${pid}/messages`, { body, targetRole: target, clientId });
-      sayDrafts.delete(id); sendIds.delete(id); if (sayFor === id && form.elements.body.value === body) form.elements.body.value = '';
+      if (sendIds.get(id) === clientId) {
+        sayDrafts.delete(id); sendIds.delete(id);
+        if (sayFor === id && form.elements.body.value === body) form.elements.body.value = '';
+      }
       office.signal('message', data.projects.find(p => p.id === pid)?.roles.find(r => r.idx === target)?.who);
       await refresh();
       const log = $('#ws-trail'); log.scrollTop = log.scrollHeight;
@@ -435,7 +498,10 @@ export async function mountWorkspace({ office, models }) {
   };
 
   // ---------- keys ----------
-  root.addEventListener('keydown', ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter' && ev.target.matches('textarea')) ev.target.form?.requestSubmit(); });
+  root.addEventListener('keydown', ev => { if ((ev.ctrlKey || ev.metaKey) && ev.key === 'Enter' && ev.target.matches('textarea') && !ev.isComposing) {
+    ev.preventDefault();
+    if (!ev.target.form?.querySelector('[type=submit]:disabled')) ev.target.form?.requestSubmit();
+  } });
   document.addEventListener('keydown', ev => {
     if (ev.key === 'Escape' && viewerExpanded && !$('#ws-dialog').open) { ev.preventDefault(); setViewerExpanded(false); return; }
     if (ev.ctrlKey || ev.metaKey || ev.altKey || ev.target.closest?.('input,textarea,select,[contenteditable]') || $('#ws-dialog').open) return;
